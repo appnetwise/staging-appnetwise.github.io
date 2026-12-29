@@ -43,7 +43,14 @@ async function checkRoute(browser, path) {
   })
 
   page.on("console", msg => {
-    if (msg.type() === "error") consoleErrors.push(msg.text())
+    if (msg.type() === "error") {
+      const text = msg.text()
+      // Embedded Microsoft Forms registers legacy unload handlers blocked by browser Permissions-Policy
+      if (text.includes("Permissions policy violation: unload is not allowed")) {
+        return
+      }
+      consoleErrors.push(text)
+    }
   })
   page.on("pageerror", err => {
     pageErrors.push(err.message)
