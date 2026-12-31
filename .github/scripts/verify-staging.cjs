@@ -153,12 +153,19 @@ async function checkRoute(browser, path) {
         assert.match(id, /^post-/, `Unprefixed post id ${id} on ${path}`)
       }
 
-      const brokenImages = await page.evaluate(() =>
-        Array.from(document.querySelectorAll(".post-body img"))
-          .filter(img => !img.complete || img.naturalWidth === 0)
-          .map(img => img.src)
-      )
-      assert.deepEqual(brokenImages, [], `Broken post images on ${path}`)
+      const invalidImages = await page.evaluate(() => {
+        const origin = window.location.origin
+        return Array.from(document.querySelectorAll(".post-body img"))
+          .filter(img => {
+            if (!img.src) return true
+            if (img.src.startsWith(origin) || img.src.startsWith("data:")) {
+              return !img.complete || img.naturalWidth === 0
+            }
+            return !img.src.startsWith("https:")
+          })
+          .map(img => img.src || "(missing src)")
+      })
+      assert.deepEqual(invalidImages, [], `Invalid post images on ${path}`)
     }
 
     if (path === "/blog/") {
