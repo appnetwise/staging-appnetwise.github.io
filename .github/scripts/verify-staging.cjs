@@ -5,7 +5,7 @@ const BASE_URL = (
   process.env.STAGING_URL || "https://staging.appnetwise.com"
 ).replace(/\/$/, "")
 
-const ROUTES = [
+const CORE_ROUTES = [
   "/",
   "/about-us/",
   "/services/",
@@ -13,8 +13,6 @@ const ROUTES = [
   "/contact/",
   "/blog/",
   "/blog/?category=%E0%A4",
-  "/blog/unleashing-ai-innovation-highlights/",
-  "/blog/dev-containers-new-era-in-development/",
 ]
 
 const EXPECTED_SANDBOX_TOKENS = [
@@ -31,6 +29,8 @@ async function checkRoute(browser, path) {
   const page = await context.newPage()
   const consoleErrors = []
   const pageErrors = []
+  const firstPartyHttpErrors = []
+  const expectedOrigin = new URL(BASE_URL).origin
 
   await page.addInitScript(() => {
     window.__cspViolations = []
@@ -43,17 +43,22 @@ async function checkRoute(browser, path) {
   })
 
   page.on("console", msg => {
-    if (msg.type() === "error") {
-      const text = msg.text()
-      // Embedded Microsoft Forms registers legacy unload handlers blocked by browser Permissions-Policy
-      if (text.includes("Permissions policy violation: unload is not allowed")) {
-        return
-      }
-      consoleErrors.push(text)
+    if (msg.type() !== "error") return
+    const text = msg.text()
+    const sourceUrl = msg.location()?.url || ""
+    const isFirstParty = !sourceUrl || sourceUrl.startsWith(expectedOrigin)
+    const isCspError = /Content Security Policy|Refused to/i.test(text)
+    if (isFirstParty || isCspError) {
+      consoleErrors.push(sourceUrl ? `${text} (${sourceUrl})` : text)
     }
   })
   page.on("pageerror", err => {
     pageErrors.push(err.message)
+  })
+  page.on("response", res => {
+    if (res.url().startsWith(expectedOrigin) && res.status() >= 400) {
+      firstPartyHttpErrors.push(`${res.status()} ${res.url()}`)
+    }
   })
 
   try {
@@ -72,6 +77,11 @@ async function checkRoute(browser, path) {
     )
     assert.deepEqual(cspViolations, [], `CSP violations on ${path}`)
     assert.deepEqual(pageErrors, [], `Page errors on ${path}`)
+    assert.deepEqual(
+      firstPartyHttpErrors,
+      [],
+      `First-party HTTP errors on ${path}`
+    )
     assert.deepEqual(consoleErrors, [], `Console errors on ${path}`)
 
     const referrer = await page
@@ -121,12 +131,14 @@ async function checkRoute(browser, path) {
       path !== "/blog/" &&
       !path.includes("?category=")
     ) {
+      // Organization + WebSite (gatsby-ssr.js) + BlogPosting (blog-details.js)
       const jsonLdScripts = await page
         .locator('script[type="application/ld+json"]')
         .allTextContents()
-      assert.ok(
-        jsonLdScripts.length >= 3,
-        `Expected JSON-LD scripts on ${path}`
+      assert.equal(
+        jsonLdScripts.length,
+        3,
+        `Expected 3 JSON-LD scripts on ${path}`
       )
       for (const raw of jsonLdScripts) {
         JSON.parse(raw)
@@ -148,6 +160,20 @@ async function checkRoute(browser, path) {
       )
       assert.deepEqual(brokenImages, [], `Broken post images on ${path}`)
     }
+
+    if (path === "/blog/") {
+      return await page.evaluate(() => {
+        const seen = new Set()
+        for (const a of document.querySelectorAll('a[href^="/blog/"]')) {
+          const href = a.getAttribute("href") || ""
+          if (href !== "/blog/" && !href.includes("?") && !href.includes("#")) {
+            seen.add(href)
+          }
+        }
+        return Array.from(seen).slice(0, 2)
+      })
+    }
+    return []
   } finally {
     await context.close()
   }
@@ -156,9 +182,16 @@ async function checkRoute(browser, path) {
 async function main() {
   const browser = await chromium.launch({ headless: true })
   try {
-    for (const route of ROUTES) {
-      await checkRoute(browser, route)
+    let discoveredPosts = []
+    for (const route of CORE_ROUTES) {
+      const found = await checkRoute(browser, route)
+      if (route === "/blog/") discoveredPosts = found
       console.log(`PASS ${route}`)
+    }
+    assert.ok(discoveredPosts.length > 0, "No blog posts discovered on /blog/")
+    for (const postPath of discoveredPosts) {
+      await checkRoute(browser, postPath)
+      console.log(`PASS ${postPath}`)
     }
   } finally {
     await browser.close()
