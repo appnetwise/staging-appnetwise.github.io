@@ -1,0 +1,21 @@
+# OWASP ZAP Baseline rules for https://staging.appnetwise.com (static Gatsby site on GitHub Pages).
+# Accepted platform/static-CSP tradeoffs are marked IGNORE so fail_action=true fails only on new alerts.
+
+# GitHub Pages platform headers & cache behavior (not configurable in static HTML)
+10015	IGNORE	(Re-examine Cache-control Directives - GitHub Pages default max-age=600)
+10020	IGNORE	(Missing Anti-clickjacking Header - GitHub Pages does not expose X-Frame-Options/frame-ancestors HTTP headers)
+10021	IGNORE	(X-Content-Type-Options Header Missing - GitHub Pages platform header)
+10035	IGNORE	(Strict-Transport-Security Header Not Set - GitHub Pages platform header)
+10049	IGNORE	(Storable and Cacheable Content - public static marketing site)
+10050	IGNORE	(Retrieved from Cache - GitHub Pages CDN cache)
+10063	IGNORE	(Permissions Policy Header Not Set - GitHub Pages platform header)
+10098	IGNORE	(Cross-Domain Misconfiguration - GitHub Pages sets Access-Control-Allow-Origin: * on public static assets)
+90004	IGNORE	(Cross-Origin-Embedder-Policy / Cross-Origin-Opener-Policy Header Missing - GitHub Pages platform header)
+
+# Static <meta> CSP & third-party font/image tradeoffs
+10055	IGNORE	(CSP meta tradeoffs: unsafe-inline for Gatsby/GTM, img-src https: for Blogger images, frame-ancestors/form-action)
+90003	IGNORE	(Sub Resource Integrity Attribute Missing - Google Fonts serves User-Agent-specific CSS)
+
+# Benign static content patterns
+10096	IGNORE	(Timestamp Disclosure - Unix - public blog post publish timestamps)
+10109	IGNORE	(Modern Web Application - Gatsby noscript image styling)
